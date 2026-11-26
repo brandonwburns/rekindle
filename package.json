@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/artifact-page.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:lab": "tsc --noEmit && vite build --config vite.lab.config.ts && node scripts/artifact-page.mjs dist-lab lab.html"
   },
   "dependencies": {
     "three": "0.187.0"

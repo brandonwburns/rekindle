@@ -18,11 +18,22 @@ scope small and polish high. Characters are wordless. Controls are keyboard + mo
   screenshots after any lighting change.
 - Original designs only: inspired by the *feel* of Zelda / Tiny Glade / Finnish winter, never copies.
 
+## How the deep snow works
+`src/world/trail.ts` keeps a GPU "footprint map" (red = pressed down, green = snow pushed up beside it).
+The dense inner terrain mesh (`src/world/terrain.ts`, 0.12 spacing inside ±27.6) is displaced by it in the
+vertex shader; the fragment shader lights the trench walls from the same map. The player stands
+`SNOW.depth * walkSink` below the surface (`Player.groundAt`). Outside ±27.6 a coarse mesh takes over.
+
+## Character lineup
+`lab.html` + `src/lab.ts` show candidate characters (`src/characters/concepts.ts`) in the lit clearing with
+orbit controls. Build with `npm run build:lab` (→ `dist-lab/`), publish like the game.
+
 ## Build and publish
 - `npm run build` → `dist/index.html`, `dist/assets/game.js` and `dist/artifact.html` (the page without
   the html/head/body wrapper, for the claude.ai Artifact host).
 - Publish with the Artifact tool: `file_path` = `dist/artifact.html`, `files` =
   `{"assets/game.js": "dist/assets/game.js"}`. Redeploy to the same artifact URL to keep the link.
+  Game: https://claude.ai/artifact/BqcYbQXczbkSxuMrsWcsvp
 
 ## Testing in the headless browser
 - Serve with `npx vite preview --port 4173 --host 127.0.0.1`, drive with Playwright + SwiftShader

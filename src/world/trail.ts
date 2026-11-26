@@ -14,6 +14,7 @@ export class Trail {
   private camera: THREE.OrthographicCamera;
   private stamps: THREE.InstancedMesh;
   private strength: THREE.InstancedBufferAttribute;
+  private berm: THREE.InstancedBufferAttribute;
   private count = 0;
   private fadeMat: THREE.MeshBasicMaterial;
   private fadeTimer = 0;
@@ -38,23 +39,32 @@ export class Trail {
     this.strength = new THREE.InstancedBufferAttribute(new Float32Array(this.max), 1);
     this.strength.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aStrength', this.strength);
+    this.berm = new THREE.InstancedBufferAttribute(new Float32Array(this.max), 1);
+    this.berm.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aBerm', this.berm);
     const mat = new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
         attribute float aStrength;
+        attribute float aBerm;
         varying vec2 vUv;
         varying float vS;
+        varying float vB;
         void main() {
           vUv = uv;
           vS = aStrength;
+          vB = aBerm;
           gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
         varying float vS;
+        varying float vB;
         void main() {
-          float d = length(vUv * 2.0 - 1.0);
-          float v = (1.0 - smoothstep(0.25, 1.0, d)) * vS;
-          gl_FragColor = vec4(v, v, v, 1.0);
+          // red = how far the snow is pressed down, green = snow pushed up around the edge
+          float d = length(vUv * 2.0 - 1.0) * 1.6;
+          float dep = (1.0 - smoothstep(0.5, 1.0, d)) * vS;
+          float berm = smoothstep(0.7, 1.05, d) * (1.0 - smoothstep(1.1, 1.55, d)) * vB;
+          gl_FragColor = vec4(dep, berm, 0.0, 1.0);
         }`,
       blending: THREE.CustomBlending,
       blendEquation: THREE.MaxEquation,
@@ -87,16 +97,20 @@ export class Trail {
     sharedUniforms.uTrailTexel.value = 1.2 / res;
   }
 
-  /** Press an oval into the snow. `yaw` is the direction the long axis points. */
-  stamp(x: number, z: number, width: number, length: number, yaw: number, strength: number) {
+  /**
+   * Press an oval into the snow. `yaw` is the direction the long axis points.
+   * `berm` (0..1) is how much snow gets pushed up around the edge.
+   */
+  stamp(x: number, z: number, width: number, length: number, yaw: number, strength: number, berm = 0.8) {
     if (this.count >= this.max) return;
     const d = this.dummy;
     d.position.set(x, z, 0);
     d.rotation.set(0, 0, -yaw);
-    d.scale.set(width, length, 1);
+    d.scale.set(width * 1.6, length * 1.6, 1);
     d.updateMatrix();
     this.stamps.setMatrixAt(this.count, d.matrix);
     this.strength.setX(this.count, strength);
+    this.berm.setX(this.count, berm);
     this.count++;
   }
 
@@ -124,6 +138,7 @@ export class Trail {
       this.stamps.count = this.count;
       this.stamps.instanceMatrix.needsUpdate = true;
       this.strength.needsUpdate = true;
+      this.berm.needsUpdate = true;
       renderer.render(this.scene, this.camera);
       this.count = 0;
       this.stamps.count = 0;

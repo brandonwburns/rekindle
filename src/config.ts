@@ -8,6 +8,7 @@ export const MOVE = {
   airAccel: 9, // steering while in the air
   turnRate: 12, // how fast the spirit turns to face where it walks
   radius: 0.28, // body size for bumping into things
+  stride: 0.5, // distance per footstep
 };
 
 export const JUMP = {
@@ -21,10 +22,13 @@ export const JUMP = {
 };
 
 export const SLIDE = {
-  minSpeedToStart: 0.6,
-  diveBoost: 6.0, // speed right after diving onto your belly
+  diveBoost: 6.2, // speed right after diving onto your belly
+  diveLift: 2.6, // the little hop of a dive from the ground
+  airDiveLift: 2.2, // the extra lift of a dive in mid-air
+  airDiveBoost: 2.4, // extra forward speed of a dive in mid-air
+  bellyFlopMinSpeed: 1.5, // land with Shift held (or from a dive) faster than this = belly slide
   slopePull: 11, // how strongly hills pull you downhill
-  friction: 1.1,
+  friction: 0.75,
   steer: 2.0, // radians per second
   maxSpeed: 11,
   exitSpeed: 0.9,
@@ -58,6 +62,20 @@ export const COLD = {
   blizzardMultiplier: 1.0,
   refillPerSecond: 0.55,
   lowThreshold: 0.25,
+};
+
+export const SNOW = {
+  depth: 0.28, // how deep the fresh snow is
+  berm: 0.07, // how high pushed-aside snow piles up beside your trench
+  walkSink: 0.74, // how far into the snow you wade (fraction of depth)
+  slideSink: 0.86,
+};
+
+export const LANTERN = {
+  length: 0.5, // longer = slower, heavier swing
+  damping: 0.34, // 0 = swings forever, 1 = no overshoot
+  response: 0.55, // how much your movement pushes it
+  maxAngle: 0.42, // radians
 };
 
 export const WORLD = {

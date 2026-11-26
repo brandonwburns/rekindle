@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MOVE, JUMP, SLIDE, WORLD } from '../config';
+import { MOVE, JUMP, SLIDE, SNOW, WORLD } from '../config';
 import { heightAt, gradientAt } from '../world/terrain';
 import { resolveCollisions } from '../world/colliders';
 import { clamp, damp, moveTowards, wrapAngle } from '../util/math';
@@ -12,6 +12,7 @@ export interface PlayerInput {
   jumpPressed: boolean;
   jumpHeld: boolean;
   slidePressed: boolean;
+  slideHeld: boolean;
 }
 
 export interface PlayerEvents {
@@ -21,6 +22,8 @@ export interface PlayerEvents {
   onLand?: (impact: number) => void;
   onSlideStart?: () => void;
   onSlideEnd?: () => void;
+  onDive?: () => void;
+  onBellyFlop?: (impact: number) => void;
 }
 
 export type PlayerMode = 'ground' | 'air' | 'slide';
@@ -42,16 +45,26 @@ export class Player {
   private jumpBuffer = 0;
   private stepDist = 0;
   private plowDist = 0;
-  private stepPhase = 0;
+  stepPhase = 0;
   private prevSpeed = 0;
   private forwardAccel = 0;
   private turnRate = 0;
   private slideTime = 0;
+  /** In the air after pressing Shift: you'll land on your belly. */
+  diving = false;
+  private diveUsed = false;
   private grad = new THREE.Vector2();
   private normal = { x: 0, z: 0 };
 
+  /** Where your feet rest: you wade a little way down into the snow. */
+  groundAt(x: number, z: number, mode: PlayerMode = this.mode) {
+    return heightAt(x, z) - SNOW.depth * (mode === 'slide' ? SNOW.slideSink : SNOW.walkSink);
+  }
+
   spawn(x: number, z: number, yaw: number) {
-    this.pos.set(x, heightAt(x, z), z);
+    this.pos.set(x, this.groundAt(x, z, 'ground'), z);
+    this.diving = false;
+    this.diveUsed = false;
     this.vel.set(0, 0, 0);
     this.yaw = yaw;
     this.mode = 'ground';
@@ -94,14 +107,25 @@ export class Player {
       }
       this.vel.y = 0;
       if (this.jumpBuffer > 0 && !this.focusPoint) this.jump();
-      else if (input.slidePressed && !this.focusPoint && this.speed > SLIDE.minSpeedToStart) this.startSlide();
+      else if (input.slidePressed && !this.focusPoint) this.dive(true);
     } else if (this.mode === 'air') {
       this.coyote -= dt;
-      if (this.jumpBuffer > 0 && this.coyote > 0) this.jump();
+      if (this.jumpBuffer > 0 && this.coyote > 0 && !this.diving) this.jump();
+      else if (input.slidePressed && !this.diveUsed) this.dive(false);
+      // steer in the air without losing the speed you carried in
+      const sp = this.speed;
+      const cap = Math.max(MOVE.maxSpeed, sp);
       const rate = MOVE.airAccel * dt;
-      this.vel.x = moveTowards(this.vel.x, wishX * MOVE.maxSpeed, rate);
-      this.vel.z = moveTowards(this.vel.z, wishZ * MOVE.maxSpeed, rate);
-      const g = JUMP.gravity * (this.vel.y > 0 ? (input.jumpHeld ? JUMP.riseGravityHeld : 1) : JUMP.fallGravity);
+      if (Math.hypot(wishX, wishZ) > 0.01) {
+        this.vel.x = moveTowards(this.vel.x, wishX * cap, rate);
+        this.vel.z = moveTowards(this.vel.z, wishZ * cap, rate);
+      }
+      if (sp > MOVE.maxSpeed) {
+        const k = Math.exp(-0.35 * dt);
+        this.vel.x *= k;
+        this.vel.z *= k;
+      }
+      const g = JUMP.gravity * (this.vel.y > 0 ? (input.jumpHeld && !this.diving ? JUMP.riseGravityHeld : 1) : JUMP.fallGravity);
       this.vel.y = Math.max(this.vel.y - g * dt, -JUMP.maxFall);
     } else if (this.mode === 'slide') {
       this.slideTime += dt;
@@ -174,15 +198,31 @@ export class Player {
     }
 
     // ground contact
-    const g2 = heightAt(this.pos.x, this.pos.z);
+    const g2 = this.groundAt(this.pos.x, this.pos.z);
     if (this.mode === 'air') {
       if (this.pos.y <= g2 && this.vel.y <= 0) {
         const impact = -this.vel.y;
         this.pos.y = g2;
         this.vel.y = 0;
-        this.mode = 'ground';
-        this.model.kick(-clamp(impact * 0.045, 0.08, 0.45));
-        this.events.onLand?.(impact);
+        const bellyFlop = (this.diving || input.slideHeld) && this.speed > SLIDE.bellyFlopMinSpeed;
+        this.diving = false;
+        this.diveUsed = false;
+        if (bellyFlop) {
+          // land on your belly and keep going
+          this.mode = 'slide';
+          this.slideTime = 0;
+          const sp = this.speed;
+          const boost = Math.max(sp * 1.12, 4.8);
+          this.vel.x = (this.vel.x / sp) * boost;
+          this.vel.z = (this.vel.z / sp) * boost;
+          this.pos.y = this.groundAt(this.pos.x, this.pos.z);
+          this.model.kick(-0.3);
+          this.events.onBellyFlop?.(impact);
+        } else {
+          this.mode = 'ground';
+          this.model.kick(-clamp(impact * 0.045, 0.08, 0.45));
+          this.events.onLand?.(impact);
+        }
       }
     } else {
       // walking off a crest: if the ground drops away quickly, become airborne
@@ -215,21 +255,21 @@ export class Player {
     const moved = sp * dt;
     if (this.mode === 'ground') {
       this.stepDist += moved;
-      this.stepPhase += moved * (Math.PI / 0.36);
-      if (this.stepDist > 0.36) {
+      this.stepPhase += moved * (Math.PI / MOVE.stride);
+      if (this.stepDist > MOVE.stride) {
         this.stepDist = 0;
         this.events.onStep?.(this.pos.x, this.pos.z, this.yaw, sp);
       }
       this.plowDist += moved;
-      if (this.plowDist > 0.1) {
+      if (this.plowDist > 0.08) {
         this.plowDist = 0;
-        this.events.onPlow?.(this.pos.x, this.pos.z, this.yaw, 0.44, 0.32);
+        this.events.onPlow?.(this.pos.x, this.pos.z, this.yaw, 0.5, SNOW.walkSink);
       }
     } else if (this.mode === 'slide') {
       this.plowDist += moved;
-      if (this.plowDist > 0.08) {
+      if (this.plowDist > 0.07) {
         this.plowDist = 0;
-        this.events.onPlow?.(this.pos.x, this.pos.z, Math.atan2(this.vel.x, this.vel.z), 0.62, 0.9);
+        this.events.onPlow?.(this.pos.x, this.pos.z, Math.atan2(this.vel.x, this.vel.z), 0.66, SNOW.slideSink);
       }
     } else {
       // settle the feet in the air
@@ -244,7 +284,7 @@ export class Player {
       forwardAccel: this.forwardAccel,
       turnRate: this.turnRate,
       grounded: this.mode === 'ground',
-      sliding: this.mode === 'slide',
+      sliding: this.mode === 'slide' || this.diving,
       charging: !!this.focusPoint,
       charge: this.charge,
       stepPhase: this.stepPhase,
@@ -262,15 +302,22 @@ export class Player {
     this.events.onJump?.();
   }
 
-  private startSlide() {
-    this.mode = 'slide';
-    this.slideTime = 0;
-    const sp = this.speed || 1;
-    const boost = Math.max(sp, SLIDE.diveBoost);
-    this.vel.x = (this.vel.x / sp) * boost;
-    this.vel.z = (this.vel.z / sp) * boost;
-    this.model.kick(-0.5);
-    this.events.onSlideStart?.();
+  /** Shift: throw yourself forward onto your belly. From the ground it's a little leap. */
+  private dive(fromGround: boolean) {
+    const sp = this.speed;
+    const dirX = sp > 0.3 ? this.vel.x / sp : Math.sin(this.yaw);
+    const dirZ = sp > 0.3 ? this.vel.z / sp : Math.cos(this.yaw);
+    const speed = fromGround ? Math.max(sp, SLIDE.diveBoost) : Math.max(sp + SLIDE.airDiveBoost, SLIDE.diveBoost);
+    this.vel.x = dirX * speed;
+    this.vel.z = dirZ * speed;
+    this.vel.y = fromGround ? SLIDE.diveLift : Math.max(this.vel.y, 0) + SLIDE.airDiveLift;
+    this.mode = 'air';
+    this.diving = true;
+    this.diveUsed = true;
+    this.coyote = 0;
+    this.jumpBuffer = 0;
+    this.model.kick(0.5);
+    this.events.onDive?.();
   }
 
   private endSlide() {

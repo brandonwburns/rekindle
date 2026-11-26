@@ -19,7 +19,8 @@ export const sharedUniforms = {
   uTrail: { value: null as THREE.Texture | null },
   uTrailSize: { value: 60 },
   uTrailTexel: { value: 1 / 2048 },
-  uTrailStrength: { value: 1.25 },
+  uSnowDepth: { value: 0.28 },
+  uBermHeight: { value: 0.07 },
 };
 
 const WARM_PARS = /* glsl */ `
@@ -67,7 +68,12 @@ const SNOW_PARS = /* glsl */ `
 uniform sampler2D uTrail;
 uniform float uTrailSize;
 uniform float uTrailTexel;
-uniform float uTrailStrength;
+uniform float uSnowDepth;
+uniform float uBermHeight;
+float snowDisp(vec2 uv) {
+  vec2 t = texture2D(uTrail, uv).rg;
+  return -uSnowDepth * t.r + uBermHeight * t.g * (1.0 - t.r);
+}
 vec3 hash33(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -79,15 +85,17 @@ const SNOW_COLOR = /* glsl */ `
 vec2 tuv = vWarmPos.xz / uTrailSize + 0.5;
 float inTrail = step(0.0, tuv.x) * step(tuv.x, 1.0) * step(0.0, tuv.y) * step(tuv.y, 1.0);
 float tc = clamp(texture2D(uTrail, tuv).r * inTrail, 0.0, 1.0);
-diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.8, 0.97), tc * 0.8);
+diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.76, 0.95), tc * 0.75);
 `;
 
 const SNOW_NORMAL = /* glsl */ `
 {
+  // the slope of the dents and banks in the snow, for crisp lighting of trench walls
   float e = uTrailTexel;
-  float tx = texture2D(uTrail, tuv + vec2(e, 0.0)).r - texture2D(uTrail, tuv - vec2(e, 0.0)).r;
-  float tz = texture2D(uTrail, tuv + vec2(0.0, e)).r - texture2D(uTrail, tuv - vec2(0.0, e)).r;
-  vec3 dn = vec3(tx, 0.0, tz) * uTrailStrength * inTrail;
+  float stepW = e * uTrailSize * 2.0;
+  float gx = (snowDisp(tuv + vec2(e, 0.0)) - snowDisp(tuv - vec2(e, 0.0))) / stepW;
+  float gz = (snowDisp(tuv + vec2(0.0, e)) - snowDisp(tuv - vec2(0.0, e))) / stepW;
+  vec3 dn = vec3(-gx, 0.0, -gz) * inTrail;
   normal = normalize(normal + (viewMatrix * vec4(dn, 0.0)).xyz);
 }
 `;
@@ -119,17 +127,33 @@ const SNOW_SPARKLE = /* glsl */ `
 
 export interface PatchOptions {
   snow?: boolean;
+  /** Actually push the surface down where it's been walked on (needs a dense mesh). */
+  displace?: boolean;
 }
 
 /** Adds the warmth grade (and optionally the snow surface effects) to a built-in material. */
 export function patchMaterial<T extends THREE.Material>(mat: T, opts: PatchOptions = {}): T {
-  const key = `warm${opts.snow ? '-snow' : ''}`;
+  const key = `warm${opts.snow ? '-snow' : ''}${opts.displace ? '-deep' : ''}`;
   mat.onBeforeCompile = (shader) => {
     for (const [k, v] of Object.entries(sharedUniforms)) {
-      if (!opts.snow && k.startsWith('uTrail')) continue;
+      if (!opts.snow && (k.startsWith('uTrail') || k === 'uSnowDepth' || k === 'uBermHeight')) continue;
       shader.uniforms[k] = v as THREE.IUniform;
     }
-    shader.vertexShader = shader.vertexShader
+    let vs = shader.vertexShader;
+    if (opts.displace) {
+      vs = vs
+        .replace('#include <common>', `#include <common>\n${SNOW_PARS}`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          {
+            vec2 tuvV = position.xz / uTrailSize + 0.5;
+            float inV = step(0.0, tuvV.x) * step(tuvV.x, 1.0) * step(0.0, tuvV.y) * step(tuvV.y, 1.0);
+            transformed.y += snowDisp(tuvV) * inV;
+          }`,
+        );
+    }
+    shader.vertexShader = vs
       .replace('#include <common>', '#include <common>\nvarying vec3 vWarmPos;')
       .replace(
         '#include <project_vertex>',

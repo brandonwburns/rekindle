@@ -37,6 +37,11 @@ export class AudioEngine {
   private crackleGain!: GainNode;
   private noiseBuf!: AudioBuffer;
   private crunchBufs: AudioBuffer[] = [];
+  private stepBufs: AudioBuffer[] = [];
+  private lastStep = -1;
+  private stepPan = 1;
+  private wadeGain!: GainNode;
+  private wadeFilter!: BiquadFilterNode;
   private plucks = new Map<number, AudioBuffer>();
   private bells = new Map<number, AudioBuffer>();
   private padVoices: { osc: OscillatorNode[]; gain: GainNode }[] = [];
@@ -90,10 +95,12 @@ export class AudioEngine {
 
     this.noiseBuf = this.makeNoise(2);
     for (let i = 0; i < 6; i++) this.crunchBufs.push(this.makeCrunch());
+    for (let i = 0; i < 16; i++) this.stepBufs.push(this.makeSoftStep());
     for (let d = 0; d < 13; d++) this.plucks.set(d, this.makePluck(noteFreq(d, 0)));
     for (let d = 0; d < 10; d++) this.bells.set(d, this.makeBell(noteFreq(d, 1)));
 
     this.startWind();
+    this.startWade();
     this.startSlideNoise();
     this.startCharge();
     this.startHum();
@@ -156,6 +163,46 @@ export class AudioEngine {
       }
     }
     for (let i = 0; i < len; i++) d[i] *= Math.pow(1 - i / len, 1.5);
+    return buf;
+  }
+
+  /**
+   * A footfall in deep, powdery snow: a soft muffled "crumph" rather than a click.
+   * Lots of tiny grains under a gentle envelope, low-passed, with a faint thud underneath.
+   */
+  private makeSoftStep() {
+    const ctx = this.ctx!;
+    const sr = ctx.sampleRate;
+    const len = Math.floor(sr * (0.2 + Math.random() * 0.08));
+    const buf = ctx.createBuffer(1, len, sr);
+    const d = buf.getChannelData(0);
+    const attack = 0.025 + Math.random() * 0.02;
+    const grains = 70 + Math.floor(Math.random() * 50);
+    for (let g = 0; g < grains; g++) {
+      const t = Math.pow(Math.random(), 1.3) * (len / sr) * 0.9;
+      const start = Math.floor(t * sr);
+      const glen = Math.floor(sr * (0.0008 + Math.random() * 0.0025));
+      const env = Math.min(1, t / attack) * Math.exp(-Math.max(0, t - attack) / 0.06);
+      const amp = (0.2 + Math.random() * 0.8) * env;
+      for (let i = 0; i < glen && start + i < len; i++) d[start + i] += (Math.random() * 2 - 1) * amp * (1 - i / glen);
+    }
+    // soften: two passes of a one-pole low-pass
+    for (let pass = 0; pass < 2; pass++) {
+      let y = 0;
+      for (let i = 0; i < len; i++) {
+        y += (d[i] - y) * 0.32;
+        d[i] = y;
+      }
+    }
+    // a faint low thud as the snow packs down
+    const f0 = 95 + Math.random() * 30;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      d[i] += Math.sin(2 * Math.PI * f0 * (1 - t * 1.5) * t) * 0.35 * Math.min(1, t / 0.008) * Math.exp(-t / 0.045);
+    }
+    let peak = 0;
+    for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(d[i]));
+    for (let i = 0; i < len; i++) d[i] *= 0.9 / (peak || 1);
     return buf;
   }
 
@@ -228,6 +275,23 @@ export class AudioEngine {
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
     src.connect(this.windFilter).connect(this.windGain).connect(this.sfx);
+    src.start();
+  }
+
+  /** The hush of snow being pushed aside as you wade. */
+  private startWade() {
+    const ctx = this.ctx!;
+    const src = this.loopNoise();
+    this.wadeFilter = ctx.createBiquadFilter();
+    this.wadeFilter.type = 'bandpass';
+    this.wadeFilter.frequency.value = 700;
+    this.wadeFilter.Q.value = 0.5;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1600;
+    this.wadeGain = ctx.createGain();
+    this.wadeGain.gain.value = 0;
+    src.connect(this.wadeFilter).connect(lp).connect(this.wadeGain).connect(this.sfx);
     src.start();
   }
 
@@ -365,19 +429,25 @@ export class AudioEngine {
   }
 
   step(speed: number) {
-    if (!this.ctx) return;
-    const buf = this.crunchBufs[Math.floor(Math.random() * this.crunchBufs.length)];
     const ctx = this.ctx;
+    if (!ctx) return;
+    let i = Math.floor(Math.random() * this.stepBufs.length);
+    if (i === this.lastStep) i = (i + 1 + Math.floor(Math.random() * 5)) % this.stepBufs.length;
+    this.lastStep = i;
     const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = 0.8 + Math.random() * 0.35;
+    src.buffer = this.stepBufs[i];
+    src.playbackRate.value = 0.78 + Math.random() * 0.3;
     const f = ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.frequency.value = 1800 + Math.random() * 1500;
-    f.Q.value = 0.7;
+    f.type = 'lowpass';
+    f.frequency.value = 900 + Math.random() * 900;
+    f.Q.value = 0.4;
     const g = ctx.createGain();
-    g.gain.value = 0.3 + Math.min(speed / 4, 1) * 0.35;
-    src.connect(f).connect(g).connect(this.sfx);
+    const pace = Math.min(speed / 4, 1);
+    g.gain.value = (0.05 + pace * 0.06) * (0.75 + Math.random() * 0.5);
+    this.stepPan *= -1;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = this.stepPan * (0.08 + Math.random() * 0.08);
+    src.connect(f).connect(g).connect(pan).connect(this.sfx);
     src.start();
   }
 
@@ -415,15 +485,50 @@ export class AudioEngine {
     o.connect(g).connect(this.sfx);
     o.start(t);
     o.stop(t + 0.2);
-    this.play(this.crunchBufs[0], 0.5 + k * 0.4, 0.7);
-    this.play(this.crunchBufs[1], 0.4 + k * 0.3, 0.6);
+    this.play(this.stepBufs[2], 0.18 + k * 0.15, 0.7);
+    this.play(this.stepBufs[3], 0.15 + k * 0.12, 0.6);
   }
 
-  slideStart() {
+  /** Throwing yourself forward: a soft whoosh. */
+  dive() {
     const ctx = this.ctx;
     if (!ctx) return;
-    this.play(this.crunchBufs[2], 0.7, 0.55);
-    this.jump();
+    const t = ctx.currentTime;
+    const src = this.loopNoise();
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.9;
+    f.frequency.setValueAtTime(400, t);
+    f.frequency.exponentialRampToValueAtTime(1300, t + 0.25);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    src.connect(f).connect(g).connect(this.sfx);
+    src.start(t);
+    src.stop(t + 0.4);
+  }
+
+  /** Landing on your belly in deep powder: a big soft "fwump". */
+  bellyFlop(impact: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const k = Math.min(impact / 6, 1);
+    const src = this.loopNoise();
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(1400, t);
+    f.frequency.exponentialRampToValueAtTime(250, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.35 + k * 0.2, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    src.connect(f).connect(g).connect(this.sfx);
+    src.start(t);
+    src.stop(t + 0.5);
+    this.play(this.stepBufs[0], 0.35, 0.6);
+    this.play(this.stepBufs[1], 0.3, 0.5);
   }
 
   fizzle() {
@@ -519,14 +624,21 @@ export class AudioEngine {
    * cold: 0 = warm area, 1 = dark and windy. charge: 0..1 gathering light.
    * hum: closeness to a dark lantern. slideSpeed: belly-slide speed.
    */
-  update(dt: number, p: { cold: number; charge: number; charging: boolean; hum: number; slideSpeed: number; crackle: number }) {
+  update(
+    dt: number,
+    p: { cold: number; charge: number; charging: boolean; hum: number; slideSpeed: number; crackle: number; wade: number; stepPhase: number },
+  ) {
     const ctx = this.ctx;
     if (!ctx) return;
     const t = ctx.currentTime;
     const gust = 0.6 + 0.4 * Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1);
     this.windGain.gain.setTargetAtTime((0.05 + 0.2 * p.cold) * gust, t, 0.5);
     this.windFilter.frequency.setTargetAtTime(350 + 500 * gust * p.cold, t, 0.5);
-    this.slideGain.gain.setTargetAtTime(Math.min(p.slideSpeed / 9, 1) * 0.16, t, 0.05);
+    this.slideGain.gain.setTargetAtTime(Math.min(p.slideSpeed / 9, 1) * 0.12, t, 0.05);
+    // wading: swells a little with each stride
+    const swell = 0.55 + 0.45 * Math.abs(Math.sin(p.stepPhase));
+    this.wadeGain.gain.setTargetAtTime(p.wade * swell * 0.06, t, 0.06);
+    this.wadeFilter.frequency.setTargetAtTime(550 + p.wade * 350, t, 0.1);
     const c = p.charging ? p.charge : 0;
     this.chargeGain.gain.setTargetAtTime(p.charging ? 0.05 + c * 0.16 : 0, t, p.charging ? 0.08 : 0.04);
     this.chargeOsc.forEach((o, i) => o.frequency.setTargetAtTime(196 * (1 + c * 1.0) * [1, 2.005, 3.01][i], t, 0.05));

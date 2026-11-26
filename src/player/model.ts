@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { patchMaterial } from '../world/warmth';
 import { createFlame, createGlowSprite } from '../fx/flame';
 import { clamp, damp, lerp } from '../util/math';
+import { LANTERN } from '../config';
 
 export interface AnimState {
   speed: number;
@@ -44,7 +45,13 @@ export class SpiritModel {
   private bobPrev = new THREE.Vector3();
   private pivotPrev = new THREE.Vector3();
   private bobVel = new THREE.Vector3();
-  private ropeLength = 0.24;
+  private pivotVel = new THREE.Vector3();
+  private accel = new THREE.Vector3();
+  private swing = new THREE.Vector2();
+  private swingVel = new THREE.Vector2();
+  private dip = 0;
+  private dipVel = 0;
+  private ropeLength = 0.2;
   private initialized = false;
 
   // springy secondary motion
@@ -314,40 +321,65 @@ export class SpiritModel {
   private updateLantern(dt: number, s: AnimState) {
     const pivot = this.staffTip.getWorldPosition(new THREE.Vector3());
     if (!this.initialized) {
+      this.pivotPrev.copy(pivot);
+      this.pivotVel.set(0, 0, 0);
+      this.accel.set(0, 0, 0);
+      this.swing.set(0, 0);
+      this.swingVel.set(0, 0);
+      this.dip = 0;
+      this.dipVel = 0;
       this.bob.copy(pivot).y -= this.ropeLength;
       this.bobPrev.copy(this.bob);
-      this.pivotPrev.copy(pivot);
       this.initialized = true;
     }
-    const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
-    const h = dt / steps;
-    const g = -9.8;
-    const center = this.pivot.getWorldPosition(new THREE.Vector3());
-    const p = new THREE.Vector3();
-    const vel = new THREE.Vector3();
-    const dir = new THREE.Vector3();
-    for (let i = 1; i <= steps; i++) {
-      p.lerpVectors(this.pivotPrev, pivot, i / steps);
-      vel.subVectors(this.bob, this.bobPrev).multiplyScalar(0.9965);
-      this.bobPrev.copy(this.bob);
-      this.bob.add(vel);
-      this.bob.y += g * h * h;
-      dir.subVectors(this.bob, p);
-      const len = dir.length() || 1;
-      this.bob.copy(p).addScaledVector(dir, this.ropeLength / len);
-      // don't swing through the body
-      dir.subVectors(this.bob, center);
-      const dc = dir.length();
-      const minD = 0.46;
-      if (dc < minD) this.bob.copy(center).addScaledVector(dir, minD / (dc || 1));
+    if (dt > 0) {
+      // how the hand holding the staff is accelerating (smoothed, so jolts don't fling it)
+      const v = pivot.clone().sub(this.pivotPrev).divideScalar(dt);
+      const a = v.clone().sub(this.pivotVel).divideScalar(dt);
+      this.pivotVel.copy(v);
+      this.accel.lerp(a.clampLength(0, 30), damp(14, dt));
     }
     this.pivotPrev.copy(pivot);
-    if (dt > 0) this.bobVel.subVectors(this.bob, this.bobPrev).divideScalar(h);
+
+    // a heavy, damped pendulum in the spirit's own frame (x = sideways, y = forward)
+    const yaw = this.root.rotation.y;
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    const ax = this.accel.x * c - this.accel.z * sn;
+    const az = this.accel.x * sn + this.accel.z * c;
+    const L = LANTERN.length;
+    const omega = Math.sqrt(9.8 / L);
+    const zeta = LANTERN.damping;
+    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.swingVel.x += (-omega * omega * Math.sin(this.swing.x) - 2 * zeta * omega * this.swingVel.x - (ax / L) * LANTERN.response) * h;
+      this.swingVel.y += (-omega * omega * Math.sin(this.swing.y) - 2 * zeta * omega * this.swingVel.y - (az / L) * LANTERN.response) * h;
+      this.swing.addScaledVector(this.swingVel, h);
+    }
+    // soft limit: the heavier the swing, the harder it's pulled back
+    const m = LANTERN.maxAngle;
+    this.swing.set(m * Math.tanh(this.swing.x / m), m * Math.tanh(this.swing.y / m));
+    // a little vertical give on hops and landings
+    this.dipVel += (-this.dip * 160 - this.dipVel * 12 - this.accel.y * 0.012) * dt;
+    this.dip = clamp(this.dip + this.dipVel * dt, -0.05, 0.05);
+
+    const lx = Math.sin(this.swing.x) * this.ropeLength;
+    const lz = Math.sin(this.swing.y) * this.ropeLength;
+    const ly = -Math.cos(this.swing.x) * Math.cos(this.swing.y) * this.ropeLength + this.dip;
+    this.bobPrev.copy(this.bob);
+    this.bob.set(pivot.x + lx * c + lz * sn, pivot.y + ly, pivot.z - lx * sn + lz * c);
+    // keep it off the body
+    const center = this.pivot.getWorldPosition(new THREE.Vector3());
+    const dir = this.bob.clone().sub(center);
+    const dc = dir.length();
+    if (dc < 0.42) this.bob.copy(center).addScaledVector(dir, 0.42 / (dc || 1));
+    if (dt > 0) this.bobVel.lerp(this.bob.clone().sub(this.bobPrev).divideScalar(dt), damp(10, dt));
 
     this.lantern.position.copy(this.bob);
     const up = new THREE.Vector3().subVectors(pivot, this.bob).normalize();
     const qAlign = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.root.rotation.y);
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.lantern.quaternion.copy(qAlign).multiply(qYaw);
 
     const ropePos = this.rope.geometry.attributes.position as THREE.BufferAttribute;

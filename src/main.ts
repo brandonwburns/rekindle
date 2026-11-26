@@ -13,8 +13,12 @@ function showError(message: string) {
 
 let game: Game | null = null;
 try {
+  const t0 = performance.now();
   game = new Game(container);
+  const t1 = performance.now();
   game.loop();
+  // load timings, handy when checking performance
+  (window as unknown as { __boot: Record<string, number> }).__boot = { build: t1 - t0, firstFrame: performance.now() - t1 };
 } catch (err) {
   console.error(err);
   showError('Rekindle needs WebGL 2 to run. Try a recent version of Chrome, Edge, Firefox or Safari on a computer.');

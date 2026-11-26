@@ -264,7 +264,7 @@ export class Game {
   // ---------- per-phase updates ----------
   private updateTitle(dt: number) {
     this.cam.yaw += dt * 0.03;
-    this.player.update(dt, this.time, { moveX: 0, moveZ: 0, jumpPressed: false, jumpHeld: false, slidePressed: false });
+    this.player.update(dt, this.time, { moveX: 0, moveZ: 0, jumpPressed: false, jumpHeld: false, slidePressed: false, slideHeld: false });
   }
 
   private updatePlaying(dt: number, realDt: number) {
@@ -294,8 +294,23 @@ export class Game {
       jumpPressed: !locked && input.wasPressed('Space'),
       jumpHeld: input.isDown('Space'),
       slidePressed: !locked && (input.wasPressed('ShiftLeft') || input.wasPressed('ShiftRight')),
+      slideHeld: !locked && (input.isDown('ShiftLeft') || input.isDown('ShiftRight')),
     });
 
+    // wading: little sprays of powder pushed up in front of you
+    if (this.player.mode === 'ground' && this.player.speed > 1.5 && Math.random() < dt * this.player.speed * 4) {
+      const pl = this.player;
+      const fx = Math.sin(pl.yaw);
+      const fz = Math.cos(pl.yaw);
+      const side = (Math.random() - 0.5) * 0.5;
+      const x = pl.pos.x + fx * 0.32 + fz * side;
+      const z = pl.pos.z + fz * 0.32 - fx * side;
+      this.puffs.emit({
+        x, y: heightAt(x, z), z,
+        vx: fx * 0.8 + (Math.random() - 0.5) * 0.6, vy: 0.5 + Math.random() * 0.7, vz: fz * 0.8 + (Math.random() - 0.5) * 0.6,
+        color: SNOWPUFF, size: 0.04, sizeEnd: 0.09, life: 0.45, gravity: 3.5, drag: 2.5, alpha: 0.55,
+      });
+    }
     if (this.player.mode === 'slide') {
       const sp = this.player.speed;
       const n = Math.floor(sp * 0.9 * dt * 30);
@@ -305,7 +320,7 @@ export class Game {
         const rx = Math.cos(yaw) * side;
         const rz = -Math.sin(yaw) * side;
         this.puffs.emit({
-          x: this.player.pos.x + rx * 0.25, y: this.player.pos.y + 0.05, z: this.player.pos.z + rz * 0.25,
+          x: this.player.pos.x + rx * 0.3, y: heightAt(this.player.pos.x, this.player.pos.z), z: this.player.pos.z + rz * 0.3,
           vx: rx * (0.8 + Math.random()) + this.player.vel.x * 0.2, vy: 0.8 + Math.random() * 1.2, vz: rz * (0.8 + Math.random()) + this.player.vel.z * 0.2,
           color: SNOWPUFF, size: 0.05, sizeEnd: 0.12, life: 0.5 + Math.random() * 0.4, gravity: 4, drag: 2, alpha: 0.6,
         });
@@ -478,43 +493,45 @@ export class Game {
     p.events = {
       onStep: (x, z, yaw, speed) => {
         this.stepSide *= -1;
-        const rx = Math.cos(yaw) * this.stepSide * 0.11;
-        const rz = -Math.sin(yaw) * this.stepSide * 0.11;
-        this.trail.stamp(x + rx, z + rz, 0.13, 0.21, yaw, 0.95);
+        const rx = Math.cos(yaw) * this.stepSide * 0.1;
+        const rz = -Math.sin(yaw) * this.stepSide * 0.1;
+        // a slightly deeper footprint pressed into the bottom of your trench
+        this.trail.stamp(x + rx, z + rz, 0.12, 0.2, yaw, 0.9, 0);
         this.audio.step(speed);
-        if (speed > 2.5 && Math.random() < 0.6) {
-          this.puffs.emit({
-            x: x + rx, y: heightAt(x, z) + 0.04, z: z + rz,
-            vx: (Math.random() - 0.5) * 0.5, vy: 0.4 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.5,
-            color: SNOWPUFF, size: 0.045, sizeEnd: 0.1, life: 0.45, gravity: 2, drag: 3, alpha: 0.5,
-          });
-        }
       },
-      onPlow: (x, z, yaw, width, strength) => this.trail.stamp(x, z, width, width * 1.25, yaw, strength),
+      onPlow: (x, z, yaw, width, strength) => this.trail.stamp(x, z, width, width * 1.2, yaw, strength, 0.9),
       onJump: () => {
         this.audio.jump();
-        this.snowBurst(p.pos, 6, 1.2);
+        this.snowBurst(p.pos, 7, 1.2);
       },
       onLand: (impact) => {
         this.audio.land(impact);
-        this.snowBurst(p.pos, Math.floor(8 + impact * 2.5), 1 + impact * 0.25);
-        this.trail.stamp(p.pos.x, p.pos.z, 0.55, 0.55, p.yaw, Math.min(1, 0.5 + impact * 0.08));
+        this.snowBurst(p.pos, Math.floor(10 + impact * 2.5), 1 + impact * 0.25);
+        this.trail.stamp(p.pos.x, p.pos.z, 0.7, 0.7, p.yaw, 1, 1);
         if (impact > 7) this.cam.addShake(0.15);
       },
-      onSlideStart: () => {
-        this.audio.slideStart();
-        this.snowBurst(p.pos, 18, 2);
+      onDive: () => {
+        this.audio.dive();
+        this.snowBurst(p.pos, 6, 1);
+      },
+      onBellyFlop: (impact) => {
+        this.audio.bellyFlop(impact);
+        this.snowBurst(p.pos, 26, 2.2);
+        const yaw = Math.atan2(p.vel.x, p.vel.z);
+        this.trail.stamp(p.pos.x, p.pos.z, 0.85, 1.2, yaw, 1, 1);
+        this.cam.addShake(0.18);
       },
       onSlideEnd: () => this.snowBurst(p.pos, 8, 1),
     };
   }
 
   private snowBurst(at: THREE.Vector3, count: number, power: number) {
+    const surface = heightAt(at.x, at.z);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = (0.6 + Math.random()) * power;
       this.puffs.emit({
-        x: at.x + Math.cos(a) * 0.15, y: at.y + 0.05, z: at.z + Math.sin(a) * 0.15,
+        x: at.x + Math.cos(a) * 0.2, y: surface, z: at.z + Math.sin(a) * 0.2,
         vx: Math.cos(a) * sp, vy: 0.8 + Math.random() * 1.4 * power, vz: Math.sin(a) * sp,
         color: SNOWPUFF, size: 0.05, sizeEnd: 0.14, life: 0.55 + Math.random() * 0.4, gravity: 4.5, drag: 2.5, alpha: 0.7,
       });
@@ -612,6 +629,8 @@ export class Game {
       charging: !!this.charging,
       hum: this.focus && !this.charging ? 1 - Math.min(1, Math.hypot(this.focus.base.x - pp.x, this.focus.base.z - pp.z) / KINDLE.range) : 0,
       slideSpeed: this.player.mode === 'slide' ? this.player.speed : 0,
+      wade: this.phase === 'playing' && this.player.mode === 'ground' ? Math.min(this.player.speed / 4.2, 1) : 0,
+      stepPhase: this.player.stepPhase,
       crackle: this.lanterns.reduce((m, l) => (l.state === 'lit' ? Math.max(m, 1 - Math.hypot(l.base.x - pp.x, l.base.z - pp.z) / 6) : m), 0),
     });
 

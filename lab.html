@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Rekindle Characters</title>
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Nunito:wght@600;800&display=swap" rel="stylesheet" />
+    <style>
+      /* Layout: the snowy scene fills the page; a small caption card and name tags float over it. */
+      :root {
+        --night: #070a1c;
+        --panel: rgba(9, 13, 34, 0.66);
+        --snow: #e9effc;
+        --frost: #9cadd8;
+        --gold: #ffbf6b;
+        --line: rgba(156, 173, 216, 0.3);
+        --display: 'IM Fell English', Georgia, serif;
+        --ui: 'Nunito', system-ui, sans-serif;
+        color-scheme: dark;
+      }
+      html, body { height: 100%; margin: 0; overflow: hidden; background: var(--night); color: var(--snow); font-family: var(--ui); }
+      #game { position: fixed; inset: 0; }
+      #game canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+      .card {
+        position: fixed; z-index: 3;
+        top: max(14px, env(safe-area-inset-top, 0px));
+        left: max(16px, env(safe-area-inset-left, 0px));
+        right: max(16px, env(safe-area-inset-right, 0px));
+        max-width: 420px; padding: 14px 18px;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(6px);
+      }
+      .card h1 { margin: 0 0 4px; font: 400 30px/1 var(--display); color: var(--snow); }
+      .card p { margin: 0; font-size: 13px; color: var(--frost); line-height: 1.45; }
+      #labels { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+      .label {
+        position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 2px; white-space: nowrap;
+        padding: 6px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+      }
+      .label strong { font: 800 13px/1.1 var(--ui); color: var(--gold); }
+      .label span { font: 600 11px/1.1 var(--ui); color: var(--frost); }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="labels"></div>
+    <div class="card">
+      <h1>Who carries the lantern?</h1>
+      <p>Five directions for the main character, standing in the lit clearing. Drag to walk around them, scroll to zoom. Pick one, or mix parts you like.</p>
+    </div>
+    <script type="module" src="/src/lab.ts"></script>
+  </body>
+</html>
