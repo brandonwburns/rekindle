@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Rekindle</title>
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
+    <style>
+      /* Layout: a full-bleed night scene, with a quiet title card floating over it. */
+      :root {
+        --night: #070a1c;
+        --panel: rgba(9, 13, 34, 0.62);
+        --snow: #e9effc;
+        --frost: #9cadd8;
+        --gold: #ffbf6b;
+        --ember: #ff8a3d;
+        --line: rgba(156, 173, 216, 0.28);
+        --display: 'IM Fell English', 'Iowan Old Style', Georgia, serif;
+        --ui: 'Nunito', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+        color-scheme: dark;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--night);
+        color: var(--snow);
+        font-family: var(--ui);
+      }
+      #game {
+        position: fixed;
+        inset: 0;
+      }
+      #game canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+      }
+      .overlay {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding-block: 24px;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        background: radial-gradient(ellipse at 50% 40%, rgba(7, 10, 28, 0.05), rgba(7, 10, 28, 0.55) 75%);
+        z-index: 5;
+        cursor: pointer;
+        transition: opacity 0.9s ease;
+      }
+      .overlay.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .card {
+        width: min(460px, 100%);
+        display: grid;
+        gap: 18px;
+        justify-items: center;
+        text-align: center;
+        padding: 34px 28px 26px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        backdrop-filter: blur(6px);
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      }
+      h1 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        font-size: clamp(52px, 12vw, 76px);
+        line-height: 0.9;
+        letter-spacing: 0.01em;
+        color: var(--snow);
+        text-shadow: 0 0 28px rgba(255, 191, 107, 0.45), 0 0 2px rgba(255, 220, 170, 0.6);
+        text-wrap: balance;
+      }
+      h1 .k {
+        color: var(--gold);
+      }
+      .sub {
+        margin: -6px 0 0;
+        font-family: var(--display);
+        font-style: italic;
+        font-size: 19px;
+        color: var(--frost);
+        max-width: 32ch;
+      }
+      .keys {
+        list-style: none;
+        margin: 4px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 9px;
+        width: 100%;
+        max-width: 340px;
+        font-size: 14px;
+        color: var(--frost);
+      }
+      .keys li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px dashed var(--line);
+        padding-bottom: 8px;
+      }
+      .keys li:last-child {
+        border-bottom: 0;
+      }
+      .keys .what {
+        color: var(--snow);
+        font-weight: 700;
+        text-align: right;
+      }
+      kbd {
+        display: inline-grid;
+        place-items: center;
+        min-width: 26px;
+        height: 26px;
+        padding: 0 7px;
+        margin-right: 3px;
+        border-radius: 7px;
+        border: 1px solid rgba(233, 239, 252, 0.35);
+        border-bottom-width: 3px;
+        background: rgba(233, 239, 252, 0.07);
+        color: var(--snow);
+        font: 800 12px/1 var(--ui);
+        box-sizing: border-box;
+      }
+      button {
+        margin-top: 4px;
+        font: 800 17px/1 var(--ui);
+        letter-spacing: 0.04em;
+        color: #2a1606;
+        background: linear-gradient(180deg, #ffd596, var(--gold) 55%, #f29a45);
+        border: 0;
+        border-radius: 999px;
+        padding: 15px 38px;
+        cursor: pointer;
+        box-shadow: 0 0 0 1px rgba(255, 215, 160, 0.6), 0 8px 30px rgba(255, 150, 60, 0.35);
+        transition: transform 0.15s ease, box-shadow 0.2s ease;
+      }
+      button:hover {
+        transform: translateY(-1px) scale(1.02);
+        box-shadow: 0 0 0 1px rgba(255, 215, 160, 0.8), 0 10px 40px rgba(255, 150, 60, 0.5);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--snow);
+        outline-offset: 4px;
+      }
+      .fine {
+        margin: 0;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(156, 173, 216, 0.7);
+      }
+      .overlay.paused .sub,
+      .overlay.paused .first-only {
+        display: none;
+      }
+      #prompt {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 4;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+        --charge: 0;
+      }
+      #prompt.show {
+        opacity: 1;
+      }
+      #prompt .key {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: rgba(9, 13, 34, 0.55);
+        border: 1px solid rgba(255, 191, 107, 0.6);
+        color: var(--gold);
+        font: 800 15px/1 var(--ui);
+        box-shadow: 0 0 18px rgba(255, 170, 80, 0.35);
+        animation: bob 1.6s ease-in-out infinite;
+      }
+      #prompt .key::after {
+        content: '';
+        position: absolute;
+        inset: -5px;
+        border-radius: 50%;
+        background: conic-gradient(var(--gold) calc(var(--charge) * 360deg), transparent 0);
+        -webkit-mask: radial-gradient(circle, transparent 22px, #000 23px);
+        mask: radial-gradient(circle, transparent 22px, #000 23px);
+        opacity: 0;
+      }
+      #prompt.charging .key::after {
+        opacity: 1;
+      }
+      #prompt.charging .key {
+        animation: none;
+      }
+      #prompt.ready .key {
+        background: rgba(255, 191, 107, 0.9);
+        color: #2a1606;
+        box-shadow: 0 0 30px rgba(255, 180, 90, 0.9);
+        animation: pulse 0.5s ease-in-out infinite alternate;
+      }
+      @keyframes bob {
+        50% {
+          transform: translateY(-4px);
+        }
+      }
+      @keyframes pulse {
+        to {
+          transform: scale(1.12);
+        }
+      }
+      .hud {
+        position: fixed;
+        z-index: 4;
+        right: max(14px, env(safe-area-inset-right, 0px));
+        bottom: max(12px, env(safe-area-inset-bottom, 0px));
+        display: flex;
+        gap: 14px;
+        font-size: 12px;
+        color: rgba(156, 173, 216, 0.6);
+        pointer-events: none;
+      }
+      .hud kbd {
+        min-width: 20px;
+        height: 20px;
+        font-size: 10px;
+        border-bottom-width: 2px;
+      }
+      #mute.on {
+        color: var(--gold);
+      }
+      #fps {
+        position: fixed;
+        z-index: 4;
+        left: 12px;
+        top: 10px;
+        font: 700 12px/1 var(--ui);
+        color: var(--frost);
+        font-variant-numeric: tabular-nums;
+      }
+      #error {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        text-align: center;
+        z-index: 10;
+        background: var(--night);
+        color: var(--frost);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #prompt .key {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="overlay" class="overlay">
+      <div class="card">
+        <h1>Re<span class="k">k</span>indle</h1>
+        <p class="sub">The longest night of winter. Three cold lanterns. One small spirit.</p>
+        <ul class="keys">
+          <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="what">walk</span></li>
+          <li><span><kbd>Mouse</kbd></span><span class="what">look around</span></li>
+          <li><span><kbd>Space</kbd></span><span class="what">hop</span></li>
+          <li><span><kbd>Shift</kbd></span><span class="what">belly slide</span></li>
+          <li><span><kbd>E</kbd> or <kbd>Click</kbd></span><span class="what">hold by a lantern, let go</span></li>
+        </ul>
+        <button id="start" type="button">Begin</button>
+        <p class="fine first-only">Feel test · build 1 · sound on</p>
+      </div>
+    </div>
+    <div id="prompt"><div class="key">E</div></div>
+    <div class="hud"><span id="mute"><kbd>M</kbd> sound</span><span><kbd>F</kbd> full screen</span></div>
+    <div id="fps" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
