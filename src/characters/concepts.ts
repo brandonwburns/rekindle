@@ -9,10 +9,10 @@ import { fbm2 } from '../util/math';
  * These are static display models; the chosen one gets rigged for play.
  */
 
-const mat = (r: number, g: number, b: number, opts: THREE.MeshStandardMaterialParameters = {}) =>
+export const mat = (r: number, g: number, b: number, opts: THREE.MeshStandardMaterialParameters = {}) =>
   patchMaterial(new THREE.MeshStandardMaterial({ color: new THREE.Color(r, g, b), roughness: 0.8, ...opts }));
 
-function mesh(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) {
+export function mesh(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) {
   const o = new THREE.Mesh(geo, m);
   o.position.set(x, y, z);
   o.castShadow = true;
@@ -81,7 +81,7 @@ export function hangingLantern(scale = 1) {
   return g;
 }
 
-function rope(a: THREE.Vector3, b: THREE.Vector3) {
+export function rope(a: THREE.Vector3, b: THREE.Vector3) {
   const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
   return new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x2a2220 }));
 }

@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Game } from './game';
-import { SpiritModel } from './player/model';
-import { buildWisp, buildStoat, buildTraveler, buildFrostSprite } from './characters/concepts';
+import { buildWanderer, buildLichenKeeper, buildEmberShade, buildWinterMoth, type Concept } from './characters/concepts2';
 import { heightAt, LAYOUT } from './world/terrain';
 
 /**
@@ -29,57 +28,40 @@ const side = new THREE.Vector2(toC.y, -toC.x);
 const mid = new THREE.Vector2(L.x + toC.x * 3.4 - side.x * 1.6, L.y + toC.y * 3.4 - side.y * 1.6);
 const yaw = Math.atan2(toC.x, toC.y);
 
-function currentSpirit() {
-  const m = new SpiritModel();
-  const holder = new THREE.Group();
-  return { m, holder };
-}
-
-const entries: { name: string; note: string; build: () => THREE.Object3D | 'current'; float?: number }[] = [
-  { name: 'A · Hooded spirit', note: 'the current one', build: () => 'current' },
-  { name: 'B · Wisp', note: 'a little ghost of light', build: buildWisp, float: 0.06 },
-  { name: 'C · Stoat', note: 'a winter stoat in a scarf', build: buildStoat },
-  { name: 'D · Little traveler', note: 'a cloaked wanderer', build: buildTraveler },
-  { name: 'E · Frost sprite', note: 'a living lump of snow', build: buildFrostSprite },
+// Round two: wistful and mysterious rather than cute. (Round one lives in concepts.ts.)
+const entries: { name: string; note: string; build: () => Concept }[] = [
+  { name: 'A · The wanderer', note: 'a lone traveler, face lost in its hood', build: buildWanderer },
+  { name: 'B · The lichen keeper', note: 'an old forest spirit crowned with twigs', build: buildLichenKeeper },
+  { name: 'C · The ember shade', note: 'the last ember of a fire, wrapped in ash', build: buildEmberShade },
+  { name: 'D · The winter moth', note: 'drawn to the light it carries', build: buildWinterMoth },
 ];
 
 const labels: { el: HTMLElement; pos: THREE.Vector3 }[] = [];
+const concepts: Concept[] = [];
 const labelRoot = document.getElementById('labels')!;
 entries.forEach((e, i) => {
-  const off = (i - (entries.length - 1) / 2) * 1.15;
+  const off = (i - (entries.length - 1) / 2) * 1.3;
   const x = mid.x + side.x * off;
   const z = mid.y + side.y * off;
   const ground = heightAt(x, z);
-  g.trail.stamp(x, z, 0.55, 0.55, 0, 0.55, 0.9);
-  const built = e.build();
-  if (built === 'current') {
-    const { m } = currentSpirit();
-    m.root.position.set(x, ground - 0.12, z);
-    m.root.rotation.y = yaw;
-    for (let k = 0; k < 90; k++) {
-      m.update(1 / 30, k / 30, {
-        speed: 0, forwardAccel: 0, turnRate: 0, grounded: true, sliding: false, charging: false,
-        charge: 0, stepPhase: 0, warmth: 1, vy: 0,
-      });
-    }
-    game.scene.add(m.root, ...m.worldObjects);
-  } else {
-    built.position.set(x, ground - 0.12 + (e.float ?? 0), z);
-    built.rotation.y = yaw;
-    game.scene.add(built);
-  }
+  g.trail.stamp(x, z, 0.6, 0.6, 0, 0.55, 0.9);
+  const c = e.build();
+  c.group.position.set(x, ground - 0.12, z);
+  c.group.rotation.y = yaw;
+  game.scene.add(c.group);
+  concepts.push(c);
   const el = document.createElement('div');
   el.className = 'label';
   el.innerHTML = `<strong>${e.name}</strong><span>${e.note}</span>`;
   labelRoot.appendChild(el);
-  labels.push({ el, pos: new THREE.Vector3(x, ground + 1.2, z) });
+  labels.push({ el, pos: new THREE.Vector3(x, ground + 1.55, z) });
 });
 
 const camera = game.cam.camera;
 const controls = new OrbitControls(camera, game.renderer.domElement);
-const target = new THREE.Vector3(mid.x, heightAt(mid.x, mid.y) + 0.45, mid.y);
+const target = new THREE.Vector3(mid.x, heightAt(mid.x, mid.y) + 0.6, mid.y);
 controls.target.copy(target);
-camera.position.set(target.x + toC.x * 3.9, target.y + 1.05, target.z + toC.y * 3.9);
+camera.position.set(target.x + toC.x * 3.5, target.y + 0.55, target.z + toC.y * 3.5);
 controls.enableDamping = true;
 controls.minDistance = 1.4;
 controls.maxDistance = 10;
@@ -92,6 +74,8 @@ game.loop();
 const v = new THREE.Vector3();
 function placeLabels() {
   requestAnimationFrame(placeLabels);
+  const t = performance.now() / 1000;
+  for (const c of concepts) c.update?.(t);
   const w = container.clientWidth;
   const h = container.clientHeight;
   for (const l of labels) {
@@ -102,4 +86,4 @@ function placeLabels() {
   }
 }
 placeLabels();
-(window as unknown as { __lab: unknown }).__lab = { game, controls };
+(window as unknown as { __lab: unknown }).__lab = { game, controls, concepts };
